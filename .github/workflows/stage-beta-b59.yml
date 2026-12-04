@@ -1,0 +1,42 @@
+name: Stage verified Beta 59 APK
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: stage-onetouchconnect-beta-59
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta' && (github.event_name == 'workflow_dispatch' || github.event.release.tag_name == 'beta-b59')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the two release assets and stage only the signed APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          readonly repo='https://github.com/aleshkiss-gif/onetouchconnect-beta.git'
+          readonly base='https://github.com/aleshkiss-gif/onetouchconnect-beta/releases/download/beta-b59/'
+          readonly apk='OneTouchConnect-11.0.4-beta-B59-arm64.apk'
+          readonly source='OneTouchConnect-11.0.4-beta-B59-source.tar.gz'
+          work="$(mktemp -d)"
+          cd "$work"
+          for file in "$apk" "$source"; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 100 --max-filesize 50000000 --output "$file" "$base$file"
+          done
+          printf '%s  %s\n' 77ab7cf82f411c7705ea3a664abe811cf22258ae5b1df901f9795feecb621287 "$apk" 48c0acd4e94fd6dd16f0a7b2b403d5bc06073f92d948fff7516848ef612c9806 "$source" | sha256sum --check
+          git clone --depth 1 --branch main --single-branch "$repo" checkout
+          cd checkout
+          test "$(git hash-object manifest.json)" = 459e30b1089c30c902ac62b83dd45581aa106fde
+          if test -e "$apk"; then cmp "../$apk" "$apk"; exit 0; fi
+          cp "../$apk" "$apk"
+          git add -- "$apk"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Stage verified signed OneTouchConnect Beta 59 APK'
+          authorization="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$authorization"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $authorization" push "$repo" HEAD:refs/heads/main
