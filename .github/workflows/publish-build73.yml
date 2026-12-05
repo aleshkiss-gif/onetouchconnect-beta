@@ -1,0 +1,32 @@
+name: Publish signed OneTouchConnect Build 73 feed
+on:
+  push:
+    branches: [codex/publish-build73]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the release asset and publish the signed feed
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone --quiet --depth 1 --branch main https://github.com/aleshkiss-gif/onetouchconnect-beta.git publish
+          cd publish
+          test "$(git hash-object manifest.json)" = "150646971f85b318fe1a16720bdecaccfffac958"
+          test ! -e 'OneTouchConnect-11.0.18-beta-B73-Cosmos-arm64.apk'
+          gh release download v11.0.18-beta-b73 --repo aleshkiss-gif/onetouchconnect-beta --pattern 'OneTouchConnect-11.0.18-beta-B73-Cosmos-arm64.apk' --pattern 'manifest.json' --dir "${{ runner.temp }}/otc-release"
+          install -m 0644 "${{ runner.temp }}/otc-release/OneTouchConnect-11.0.18-beta-B73-Cosmos-arm64.apk" 'OneTouchConnect-11.0.18-beta-B73-Cosmos-arm64.apk'
+          install -m 0644 "${{ runner.temp }}/otc-release/manifest.json" manifest.json
+          printf '%s  %s\n' '204e93a4a862f2f9064c7576263a1de30c7faa9cfeff130127c8966833ee399f' 'OneTouchConnect-11.0.18-beta-B73-Cosmos-arm64.apk' | sha256sum --check --strict
+          printf '%s  manifest.json\n' '204b57f581483aaa82e5583aed74d854aca24aa60d963f6c83b20954ce16f5a5' | sha256sum --check --strict
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- 'OneTouchConnect-11.0.18-beta-B73-Cosmos-arm64.apk' manifest.json
+          git commit -m 'Publish signed Android beta Build 73'
+          git push origin HEAD:refs/heads/main
