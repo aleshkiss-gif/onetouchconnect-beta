@@ -1,0 +1,35 @@
+name: Publish signed Android beta Build 76
+on:
+  push:
+    branches: [codex/publish-build76]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the release assets and publish atomically
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone --quiet --depth 1 --branch main https://github.com/aleshkiss-gif/onetouchconnect-beta.git publish
+          cd publish
+          test "$(git hash-object manifest.json)" = "2da933e293ab24be6d60d351a22ca106d35a70b1"
+          apk='OneTouchConnect-11.0.21-beta-B76-Cosmos-arm64.apk'
+          test ! -e "$apk"
+          dir="${{ runner.temp }}/otc-release"
+          gh release download v11.0.21-beta-b76 --repo aleshkiss-gif/onetouchconnect-beta --pattern "$apk" --pattern manifest.json --dir "$dir"
+          install -m 0644 "$dir/$apk" "$apk"
+          install -m 0644 "$dir/manifest.json" manifest.json
+          printf '%s  %s\n' '78932dd813298a3202fbeaf6dd36c7f94d22f186d5b5f350d7f1332950496216' "$apk" | sha256sum --check --strict
+          printf '%s  manifest.json\n' '3c4bff4d4544fa0bded45be4babeff35e6ed74f769d0e4f5c8503cf25d065bf1' | sha256sum --check --strict
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$apk" manifest.json
+          git commit -m 'Publish signed Android beta Build 76'
+          git push origin HEAD:refs/heads/main
