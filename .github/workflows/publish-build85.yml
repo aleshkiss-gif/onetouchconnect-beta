@@ -1,0 +1,38 @@
+name: Publish verified beta Build 85
+on:
+  push:
+    branches: [codex/publish-build85]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify exact release bytes and advance the beta feed atomically
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_BLOB: d80ad2dd78a64ae16db739afa924811f0d793c62
+          APK_SHA: 5b33eaa27b5f9fd91fd94efb11fc785a8cd206b28ae1ac935af3ce311c90be6d
+          MANIFEST_SHA: d86ca975ce24214eace4b1e5573a2777abc7ef2c28004748c81c9164dd55b80f
+        run: |
+          set -euo pipefail
+          export GH_PROMPT_DISABLED=1
+          repo=aleshkiss-gif/onetouchconnect-beta
+          asset=OneTouchConnect-11.1.5-beta-B85-arm64.apk
+          gh auth setup-git
+          git clone --depth 1 --single-branch --branch main --filter=blob:none --no-checkout "https://github.com/$repo.git" feed
+          cd feed
+          git sparse-checkout set --no-cone /manifest.json "/$asset"
+          git checkout main
+          test "$(git hash-object manifest.json)" = "$OLD_BLOB"
+          test ! -e "$asset"
+          gh release download v11.1.5-beta-b85 --repo "$repo" --pattern "$asset" --pattern manifest.json --dir "$RUNNER_TEMP/b85-assets"
+          printf '%s  %s\n' "$APK_SHA" "$RUNNER_TEMP/b85-assets/$asset" "$MANIFEST_SHA" "$RUNNER_TEMP/b85-assets/manifest.json" | sha256sum --check --strict
+          cp "$RUNNER_TEMP/b85-assets/$asset" "$asset"
+          cp "$RUNNER_TEMP/b85-assets/manifest.json" manifest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$asset" manifest.json
+          git commit -m "Publish OneTouchConnect 11.1.5 beta (Build 85)"
+          git push origin HEAD:refs/heads/main
