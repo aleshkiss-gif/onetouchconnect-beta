@@ -1,0 +1,44 @@
+name: Publish verified beta Build 84
+on:
+  push:
+    branches: [codex/publish-build84]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify exact release bytes and advance the beta feed atomically
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_BLOB: "0ff9c3235cfda08b1613595c9a735d85770493c7"
+          OLD_APK_SHA: "20c47c9d063b465e6d2f2b989135b92102a53d59d9acc07d381a61bcb64b1832"
+          APK_SHA: "7349c6642397499f1e15c09e56ff4ac172c5238b87cc67db1e34b4b2688d2fd2"
+          MANIFEST_SHA: "8b58fa359379de63a7f2f25ed03c4a595b466ca127f3bd8cab73ce3ad5911e29"
+          PATCH_SHA: "1f1b58428034b77a8ce8ca1692a36be01798d3daf54b9a9107ea050654afa0d9"
+        run: |
+          set -euo pipefail
+          export GH_PROMPT_DISABLED=1
+          repo=aleshkiss-gif/onetouchconnect-beta
+          previous=OneTouchConnect-11.1.3-beta-B83-arm64.apk
+          asset=OneTouchConnect-11.1.4-beta-B84-arm64.apk
+          staging="https://raw.githubusercontent.com/$repo/$GITHUB_SHA/.publish-build84"
+          gh auth setup-git
+          git clone --depth 1 --single-branch --branch main --filter=blob:none --no-checkout "https://github.com/$repo.git" feed
+          cd feed
+          git sparse-checkout set --no-cone /manifest.json "/$previous" "/$asset"
+          git checkout main
+          test "$(git hash-object manifest.json)" = "$OLD_BLOB"
+          test ! -e "$asset"
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors "$staging/apk.patch.zst" -o "$RUNNER_TEMP/apk.patch.zst"
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors "$staging/manifest.json" -o "$RUNNER_TEMP/manifest.json"
+          printf '%s  %s\n' "$PATCH_SHA" "$RUNNER_TEMP/apk.patch.zst" "$MANIFEST_SHA" "$RUNNER_TEMP/manifest.json" "$OLD_APK_SHA" "$previous" | sha256sum --check --strict
+          zstd --decompress --patch-from="$previous" "$RUNNER_TEMP/apk.patch.zst" -o "$asset"
+          printf '%s  %s\n' "$APK_SHA" "$asset" | sha256sum --check --strict
+          cp "$RUNNER_TEMP/manifest.json" manifest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$asset" manifest.json
+          git commit -m "Publish OneTouchConnect 11.1.4 beta (Build 84)"
+          git push origin HEAD:refs/heads/main
