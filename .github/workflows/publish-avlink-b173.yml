@@ -1,0 +1,45 @@
+name: Publish AVLink Build 173 once
+on:
+  push:
+    branches: [publish-avlink-b173]
+    paths: [.github/workflows/publish-avlink-b173.yml]
+permissions:
+  contents: write
+concurrency:
+  group: avlink-b173-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta' && github.actor == 'aleshkiss-gif'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify and publish exact signed APK and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q repo
+          cd repo
+          git remote add origin https://github.com/aleshkiss-gif/onetouchconnect-beta.git
+          gh auth setup-git --hostname github.com
+          git fetch --quiet --depth=1 --filter=blob:none origin "+refs/heads/main:refs/remotes/origin/main" "$GITHUB_SHA"
+          parent="$(git rev-parse refs/remotes/origin/main)"
+          test "$parent" = "1b6be57d85d158ea2ee083da263d66b7cf6adc98"
+          tmp="$(mktemp -d)"
+          apk=AVLink-11.8-Kind-Sphere-B173-arm64.apk
+          for part in 00 01 02; do
+            git show "$GITHUB_SHA:AVLink-B173.part-$part"
+          done > "$tmp/$apk"
+          git show "$GITHUB_SHA:manifest-b173.json" > "$tmp/manifest.json"
+          printf '%s  %s\n' '4b6ee533a1cefca3900f15ac1f6bb0b42fb12ff4f842a4fea807a9c28e2500cf' "$tmp/$apk" '8b6dfce96537aadca89be02739b6c433bd7e07e6da9a505e0f483b41859cccda' "$tmp/manifest.json" | sha256sum --check
+          git read-tree "$parent"
+          for file in "$apk" manifest.json; do
+            blob="$(git hash-object -w "$tmp/$file")"
+            git update-index --add --cacheinfo "100644,$blob,$file"
+          done
+          test "$(git diff --cached --name-only "$parent" | wc -l)" -eq 2
+          commit="$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$(git write-tree)" -p "$parent" -m 'Publish AVLink 11.8 (Kind Sphere), Build 173')"
+          git push origin "$commit:refs/heads/main"
