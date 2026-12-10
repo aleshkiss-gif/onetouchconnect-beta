@@ -1,0 +1,46 @@
+name: Publish AVLink Build 180 once
+on:
+  push:
+    branches: [publish-avlink-b180]
+    paths: [.github/workflows/publish-avlink-b180.yml]
+permissions:
+  contents: write
+concurrency:
+  group: avlink-b180-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta' && github.ref == 'refs/heads/publish-avlink-b180'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify and publish exact signed APK and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q repo
+          cd repo
+          git remote add origin https://github.com/aleshkiss-gif/onetouchconnect-beta.git
+          gh auth setup-git --hostname github.com
+          git fetch --quiet --depth=1 --filter=blob:none origin "+refs/heads/main:refs/remotes/origin/main" "$GITHUB_SHA"
+          parent="$(git rev-parse refs/remotes/origin/main)"
+          test "$parent" = "d878b428cdad7502005ad3156d51d1ce63f260e1"
+          tmp="$(mktemp -d)"
+          apk=AVLink-11.8.7-Smooth-Switch-B180-arm64.apk
+          git show "$parent:AVLink-11.8.5-Crazy-Filter-B178-arm64.apk" > "$tmp/base.apk"
+          git show "$GITHUB_SHA:AVLink-B180.patch.zst" > "$tmp/delta.zst"
+          printf '%s  %s\n' '87ef06d485b5d147d0c7b7d01eef798f9ad9da8e2512cbc191ff2f9383fd9ce0' "$tmp/base.apk" '5238f6ae6f9878aba292297f7be4a7177a805962f5c00092e19f5e2aad61e474' "$tmp/delta.zst" | sha256sum --check
+          zstd -q -d --patch-from="$tmp/base.apk" "$tmp/delta.zst" -o "$tmp/$apk"
+          git show "$GITHUB_SHA:manifest-b180.json" > "$tmp/manifest.json"
+          printf '%s  %s\n' '307a353e36fcc3a86308f82c8c7e1b5f8fc62467af5dd4f1837d287edee2884a' "$tmp/$apk" 'f3b0d4d3849478086a69495d365478b2ae93ccc7c38aa8ae5f49c1887bd77ecd' "$tmp/manifest.json" | sha256sum --check
+          git read-tree "$parent"
+          for file in "$apk" manifest.json; do
+            blob="$(git hash-object -w "$tmp/$file")"
+            git update-index --add --cacheinfo "100644,$blob,$file"
+          done
+          test "$(git diff --cached --name-only "$parent" | wc -l)" -eq 2
+          commit="$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$(git write-tree)" -p "$parent" -m 'Publish AVLink 11.8.7 (Smooth Switch), Build 180')"
+          git push origin "$commit:refs/heads/main"
