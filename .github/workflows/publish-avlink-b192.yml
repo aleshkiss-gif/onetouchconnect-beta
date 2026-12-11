@@ -1,0 +1,46 @@
+name: Publish AVLink Build 192 once
+on:
+  push:
+    branches: [publish-avlink-b192]
+    paths: [.github/workflows/publish-avlink-b192.yml]
+permissions:
+  contents: write
+concurrency:
+  group: avlink-b192-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta' && github.ref == 'refs/heads/publish-avlink-b192'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify and publish exact signed APK and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q repo
+          cd repo
+          git remote add origin https://github.com/aleshkiss-gif/onetouchconnect-beta.git
+          gh auth setup-git --hostname github.com
+          git fetch --quiet --depth=1 --filter=blob:none origin "+refs/heads/main:refs/remotes/origin/main" "$GITHUB_SHA"
+          parent="$(git rev-parse refs/remotes/origin/main)"
+          test "$parent" = "6955d5754d3bf05c13941ea06b8268dc143ab5a9"
+          tmp="$(mktemp -d)"
+          apk=AVLink-11.8.19-Ping-in-Sync-B192-arm64.apk
+          git show "$parent:AVLink-11.8.7-Smooth-Switch-B180-arm64.apk" > "$tmp/base.apk"
+          git show "$GITHUB_SHA:AVLink-B192.patch.zst" > "$tmp/delta.zst"
+          printf '%s  %s\n' '307a353e36fcc3a86308f82c8c7e1b5f8fc62467af5dd4f1837d287edee2884a' "$tmp/base.apk" '30a19503895d33ba784dd2a6189829777cd41d36769b67aa7685cfd2b747b437' "$tmp/delta.zst" | sha256sum --check
+          zstd -q -d --patch-from="$tmp/base.apk" "$tmp/delta.zst" -o "$tmp/$apk"
+          git show "$GITHUB_SHA:manifest-b192.json" > "$tmp/manifest.json"
+          printf '%s  %s\n' 'b7196fed1a87c58e211ef1ffe70bf493ccbff0bb52064d91088d979699ab7048' "$tmp/$apk" '731419cd14981d5b6c5a89b83efb98596a1538cced38ed7bc02835b2625e2576' "$tmp/manifest.json" | sha256sum --check
+          git read-tree "$parent"
+          for file in "$apk" manifest.json; do
+            blob="$(git hash-object -w "$tmp/$file")"
+            git update-index --add --cacheinfo "100644,$blob,$file"
+          done
+          test "$(git diff --cached --name-only "$parent" | wc -l)" -eq 2
+          commit="$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$(git write-tree)" -p "$parent" -m 'Publish AVLink 11.8.19 (Ping in Sync), Build 192')"
+          git push origin "$commit:refs/heads/main"
