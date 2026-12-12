@@ -1,0 +1,46 @@
+name: Publish AVLink Build 202 once
+on:
+  push:
+    branches: [publish-avlink-b202]
+    paths: [.github/workflows/publish-avlink-b202.yml]
+permissions:
+  contents: write
+concurrency:
+  group: avlink-b202-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta' && github.ref == 'refs/heads/publish-avlink-b202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify and publish exact signed APK and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q repo
+          cd repo
+          git remote add origin https://github.com/aleshkiss-gif/onetouchconnect-beta.git
+          gh auth setup-git --hostname github.com
+          git fetch --quiet --depth=1 --filter=blob:none origin "refs/heads/main:refs/remotes/origin/main" "$GITHUB_SHA"
+          parent="$(git rev-parse refs/remotes/origin/main)"
+          test "$parent" = "3aa009928430eaae75f823d55cc100a23b2d372d"
+          tmp="$(mktemp -d)"
+          apk=AVLink-11.8.29-The-VPN-That-Wouldnt-Nap-B202-arm64.apk
+          git show "$parent:AVLink-11.8.25-Saturn-Stole-My-Rings-B198-arm64.apk" > "$tmp/base.apk"
+          git show "$GITHUB_SHA:AVLink-B202.patch.zst" > "$tmp/delta.zst"
+          printf '%s  %s\n' '11e3ab9248512f73a17ad0b7d62855e45383c8fd58e9a81b9dd182d25b71bbf3' "$tmp/base.apk" '069857021e141101b3f704dea03d99b0f04a392d29a971a297e18c1f4f719f12' "$tmp/delta.zst" | sha256sum --check
+          zstd -q -d --patch-from="$tmp/base.apk" "$tmp/delta.zst" -o "$tmp/$apk"
+          git show "$GITHUB_SHA:manifest-b202.json" > "$tmp/manifest.json"
+          printf '%s  %s\n' '094b08d59dd4be1ef8f0cd9c2c8fda7e1372b731b829a22f219c955394a8fa85' "$tmp/$apk" '9c037d7c78f803e1d365c8c451abf8e30133ac198711f442b5f3d55a123490f9' "$tmp/manifest.json" | sha256sum --check
+          git read-tree "$parent"
+          for file in "$apk" manifest.json; do
+            blob="$(git hash-object -w "$tmp/$file")"
+            git update-index --add --cacheinfo "100644,$blob,$file"
+          done
+          test "$(git diff --cached --name-only "$parent" | wc -l)" -eq 2
+          commit="$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$(git write-tree)" -p "$parent" -m "Publish AVLink 11.8.29 (The VPN That Wouldn't Nap), Build 202")"
+          git push origin "$commit:refs/heads/main"
