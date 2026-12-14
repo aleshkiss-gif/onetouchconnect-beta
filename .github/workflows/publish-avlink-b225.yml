@@ -1,0 +1,46 @@
+name: Publish AVLink Build 225 once
+on:
+  push:
+    branches: [publish-avlink-b225]
+    paths: [.github/workflows/publish-avlink-b225.yml]
+permissions:
+  contents: write
+concurrency:
+  group: avlink-b225-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'aleshkiss-gif/onetouchconnect-beta' && github.ref == 'refs/heads/publish-avlink-b225'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify and publish exact signed APK only, leaving the existing manifest intact
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q repo
+          cd repo
+          git remote add origin https://github.com/aleshkiss-gif/onetouchconnect-beta.git
+          gh auth setup-git --hostname github.com
+          git fetch --quiet --depth=1 --filter=blob:none origin "refs/heads/main:refs/remotes/origin/main" "$GITHUB_SHA"
+          parent="$(git rev-parse refs/remotes/origin/main)"
+          test "$parent" = "d234570627935d50a45ef35713108e9437077e37"
+          tmp="$(mktemp -d)"
+          apk=AVLink-11.9-The-Great-Cache-Detective-B225-arm64.apk
+          test -z "$(git ls-tree "$parent" -- "$apk")"
+          test "$(git rev-parse "$parent:manifest.json")" = "271c4d1afc0ba20976755e9eb4441899069a3e23"
+          git show "$parent:AVLink-11.8.50-The-Great-Cache-Detective-B223-arm64.apk" > "$tmp/base.apk"
+          git show "$GITHUB_SHA:AVLink-B225.patch.zst" > "$tmp/delta.zst"
+          printf '%s  %s\n' '1ff461c098f581d1abbd721126286f809bd31151fd4652f97c81fc0a885a8fa1' "$tmp/base.apk" '75695cb7a5ff1351adb58bc11db2025cd1557aa670847fb077017a2afed39622' "$tmp/delta.zst" | sha256sum --check
+          zstd -q -d --patch-from="$tmp/base.apk" "$tmp/delta.zst" -o "$tmp/$apk"
+          printf '%s  %s\n' '616fca47bfd328ce1e49f390058f7e04c7e9589cae54ef6eb9873722202b6f4e' "$tmp/$apk" | sha256sum --check
+          git read-tree "$parent"
+          blob="$(git hash-object -w "$tmp/$apk")"
+          test "$blob" = '40926bf6d3e4cf842f959718b2398df6f59f2829'
+          git update-index --add --cacheinfo "100644,$blob,$apk"
+          test "$(git diff --cached --name-only "$parent")" = "$apk"
+          commit="$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$(git write-tree)" -p "$parent" -m "Add signed AVLink 11.9 (The Great Cache Detective), Build 225")"
+          git push origin "$commit:refs/heads/main"
